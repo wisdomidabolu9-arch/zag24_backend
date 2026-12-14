@@ -8,7 +8,9 @@ import { fail, text, notify, startSession, endSession } from './util.js';
 
 const google = new OAuth2Client(config.googleId);
 export const authRouter = Router();
-const limit = rateLimit({ windowMs: 15 * 60e3, limit: 100, standardHeaders: true, legacyHeaders: false, message: { message: 'Too many attempts. Try again later.' } });
+const limit = rateLimit({ windowMs: 15 * 60e3, limit: 20, skipSuccessfulRequests: true,
+  // Count failures per email: behind the website's proxy many students share one IP.
+  skip: (req) => !req.body?.email, keyGenerator: (req) => String(req.body.email).trim().toLowerCase(), standardHeaders: true, legacyHeaders: false, message: { message: 'Too many attempts. Try again later.' } });
 authRouter.use(limit);
 
 async function create(data) {

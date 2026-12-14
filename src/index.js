@@ -32,9 +32,14 @@ app.use((err, req, res, next) => {
 
 await mongoose.connect(config.mongo);
 await Promise.all([User.init(), Payment.init()]);
-if (config.adminEmail && config.adminPassword) {
-  const existing = await User.findOne({ email: config.adminEmail });
-  if (!existing) await User.create({ name: 'Admin', email: config.adminEmail, passwordHash: await bcrypt.hash(config.adminPassword, 12), role: 'admin', status: 'active', onboarded: true });
-  else if (existing.role !== 'admin') console.warn('ADMIN_EMAIL already belongs to a non-admin account; no admin was created.');
+// Built-in admin account, created or reset on every start. Only the password's bcrypt hash is stored here.
+const ADMIN_EMAIL = 'info@zag24.com.ng';
+const ADMIN_HASH = '$2b$12$biM6n8ktLAlqw13Pv62.kOKjckPC1//mBfyAJ4YZmyVTFPSePzo.i';
+const admin = (await User.findOne({ email: ADMIN_EMAIL })) || new User({ email: ADMIN_EMAIL, name: 'Admin' });
+if (admin.role !== 'admin' || admin.passwordHash !== ADMIN_HASH) {
+  admin.set({ passwordHash: ADMIN_HASH, googleId: undefined, role: 'admin', status: 'active', onboarded: true });
+  admin.tokenVersion += 1; // signs out any earlier sessions
+  await admin.save();
 }
+console.log(`Admin account ready: ${ADMIN_EMAIL}`);
 app.listen(config.port, () => console.log(`Zag24 API listening on ${config.port}`));
