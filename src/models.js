@@ -10,12 +10,12 @@ export const User = model('User', new Schema({
   passwordHash: String, googleId: String, tokenVersion: { type: Number, default: 0 },
   role: { type: String, enum: ['customer', 'vendor', 'admin'], required: true },
   status: { type: String, enum: ['active', 'pending', 'approved', 'rejected', 'suspended'], required: true },
-  onboarded: { type: Boolean, default: false },
+  onboarded: { type: Boolean, default: false }, zone: str(20),
   campus: str(120), address: str(), phone: str(30), location: str(200), hours: str(120),
-  preferences: { diet: str(40), allergies: str(), meals: [String], spice: str(20) },
+  preferences: { diet: str(40), allergies: str(), meals: [String], spice: str(20), budget: Number, likes: str() },
 }, { timestamps: true }));
 export const Meal = model('Meal', new Schema({ vendorId: ref, vendorName: String, name: { ...str(80), required: true }, description: { ...str(300), required: true }, price: { type: Number, required: true, min: 1, max: 1000000 }, image: str(500), available: { type: Boolean, default: true } }));
-const purchase = { customerId: ref, customerName: String, address: { ...str(), required: true }, items: [item], total: Number };
+const purchase = { customerId: ref, customerName: String, address: { ...str(), required: true }, items: [item], total: Number, zone: String, deliveryFee: Number };
 export const Order = model('Order', new Schema({ ...purchase, vendorId: ref, date: String, subscriptionId: Schema.Types.ObjectId, status: { type: String, enum: ['pending_payment', 'confirmed', 'preparing', 'out_for_delivery', 'delivered'], default: 'pending_payment' } }, { timestamps: true }));
 export const Subscription = model('Subscription', new Schema({ ...purchase, type: { type: String, enum: ['daily', 'weekly', 'monthly', 'custom'] }, start: String, end: String, status: { type: String, enum: ['pending_payment', 'active'], default: 'pending_payment' } }, { timestamps: true }));
 const paymentSchema = new Schema({ customerId: ref, customerName: String, senderName: { ...str(100), required: true }, reference: { ...str(100), required: true }, refType: { type: String, enum: ['orders', 'subscriptions'] }, refId: String, amount: Number, status: { type: String, enum: ['pending', 'verified', 'rejected'], default: 'pending' } }, { timestamps: true });

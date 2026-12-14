@@ -3,6 +3,7 @@ import multer from 'multer';
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import { User, Meal, Order, Subscription, Payment, Notification, Log, Upload } from './models.js';
+import { deliveryFee } from './delivery.js';
 import { auth, only, approved, fail, text, pick, notify } from './util.js';
 
 export const api = Router();
@@ -23,7 +24,7 @@ api.use((req, res, next) => {
 // Profile
 api.get('/me', (req, res) => res.json(req.user));
 api.patch('/me', async (req, res) => {
-  const fields = ['name', 'campus', 'address', 'phone', 'location', 'hours'];
+  const fields = ['name', 'campus', 'address', 'phone', 'location', 'hours', 'zone'];
   const body = pick(req.body, fields);
   if (body.name !== undefined && !text(body.name)) fail(400, 'Name cannot be empty.');
   if (req.body.onboarded === true) body.onboarded = true;
@@ -32,7 +33,7 @@ api.patch('/me', async (req, res) => {
   res.json(req.user);
 });
 api.put('/me/preferences', async (req, res) => {
-  req.user.preferences = pick(req.body, ['diet', 'allergies', 'meals', 'spice']);
+  req.user.preferences = pick(req.body, ['diet', 'allergies', 'meals', 'spice', 'budget', 'likes']);
   await req.user.save(); res.json(req.user);
 });
 api.get('/vendors', async (req, res) => {
@@ -83,6 +84,7 @@ async function priceItems(items) {
   });
   return { lines, total: lines.reduce((s, l) => s + l.price, 0) };
 }
+const feeFor = (zone) => deliveryFee(zone) ?? fail(400, 'Choose your delivery area.');
 const owner = (u) => (u.role === 'admin' ? {} : { customerId: u._id });
 api.get('/orders', async (req, res) => {
   const q = req.user.role === 'vendor' ? { vendorId: req.user._id, status: { $ne: 'pending_payment' } } : owner(req.user);
@@ -91,7 +93,7 @@ api.get('/orders', async (req, res) => {
 api.post('/orders', only('customer'), async (req, res) => {
   const { lines, total } = await priceItems(req.body.items);
   if (new Set(lines.map((l) => String(l.vendorId))).size > 1) fail(400, 'Order from one kitchen at a time.');
-  res.status(201).json(await Order.create({ customerId: req.user.id, customerName: req.user.name, address: text(req.body.address), items: lines, total, vendorId: lines[0].vendorId }));
+  res.status(201).json(await Order.create({ customerId: req.user.id, customerName: req.user.name, address: text(req.body.address), zone: req.body.zone, deliveryFee: feeFor(req.body.zone), items: lines, total: total + feeFor(req.body.zone), vendorId: lines[0].vendorId }));
 });
 const NEXT = { confirmed: 'preparing', preparing: 'out_for_delivery', out_for_delivery: 'delivered' };
 api.patch('/orders/:id', only('vendor'), approved, async (req, res) => {
@@ -118,7 +120,7 @@ api.post('/subscriptions', only('customer'), async (req, res) => {
   }
   const dates = lines.map((l) => l.date).sort();
   if ((new Date(dates.at(-1)) - new Date(dates[0])) / 864e5 > 61) fail(400, 'A plan can cover at most 62 days.');
-  res.status(201).json(await Subscription.create({ customerId: req.user.id, customerName: req.user.name, address: text(req.body.address), type: req.body.type, start: dates[0], end: dates.at(-1), items: lines, total }));
+  res.status(201).json(await Subscription.create({ customerId: req.user.id, customerName: req.user.name, address: text(req.body.address), type: req.body.type, start: dates[0], end: dates.at(-1), items: lines, zone: req.body.zone, deliveryFee: feeFor(req.body.zone) * lines.length, total: total + feeFor(req.body.zone) * lines.length }));
 });
 
 // Payments
@@ -146,7 +148,7 @@ api.patch('/payments/:id', only('admin'), async (req, res) => {
       if (!t) fail(409, 'This purchase is no longer awaiting payment.');
       if (orders) await notify(t.vendorId, `New order ${t.id.slice(-6)}.`, session);
       else {
-        await Order.insertMany(t.items.map((i) => ({ customerId: t.customerId, customerName: t.customerName, vendorId: i.vendorId, items: [i.toObject()], total: i.price, date: i.date, address: t.address, status: 'confirmed', subscriptionId: t._id })), { session });
+        await Order.insertMany(t.items.map((i) => ({ customerId: t.customerId, customerName: t.customerName, vendorId: i.vendorId, items: [i.toObject()], total: i.price + t.deliveryFee / t.items.length, deliveryFee: t.deliveryFee / t.items.length, zone: t.zone, date: i.date, address: t.address, status: 'confirmed', subscriptionId: t._id })), { session });
         for (const v of new Set(t.items.map((i) => String(i.vendorId)))) await notify(v, 'You have new scheduled meals.', session);
       }
     }
